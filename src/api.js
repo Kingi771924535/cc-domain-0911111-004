@@ -64,6 +64,12 @@ export function apiServer(harbor, {token, maximumBytes = 32 * 1024 * 1024}) {
           case '/lineage':
             result = await harbor.lineage(url.searchParams.get('reference'), actor);
             break;
+          case '/metrics':
+            result = await harbor.metricCatalog();
+            break;
+          case '/metric':
+            result = await harbor.metricGet(url.searchParams.get('id'));
+            break;
           default:
             demand(false, 'endpoint', 'Unknown endpoint', {}, 404);
         }
@@ -132,6 +138,15 @@ export function apiServer(harbor, {token, maximumBytes = 32 * 1024 * 1024}) {
             break;
           case '/risk':
             result = await harbor.risk(input, actor);
+            break;
+          case '/metrics':
+            result = await harbor.metricDefine(input, actor);
+            break;
+          case '/metrics/evaluate':
+            result = await harbor.metricEvaluate(input, actor);
+            break;
+          case '/metrics/compare':
+            result = await harbor.metricCompare(input, actor);
             break;
           default:
             demand(false, 'endpoint', 'Unknown endpoint', {}, 404);

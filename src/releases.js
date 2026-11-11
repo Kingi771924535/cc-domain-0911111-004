@@ -1,7 +1,8 @@
-import {fields, key, label, demand, found, checksum, encode} from './primitives.js';
+import {fields, key, label, demand, found, checksum, encode, decode} from './primitives.js';
 import {assertGrant, requireBudget} from './policy.js';
 import {requireSteward, usableVersion} from './registry.js';
 import {buildDisclosure} from './disclosure.js';
+import {reevaluateRequestMetric} from './metrics.js';
 import {writeTable} from './tabular.js';
 
 export async function materializeRelease(vault, index, input, actor, at) {
@@ -32,8 +33,18 @@ export async function materializeRelease(vault, index, input, actor, at) {
   }
   const rows = await vault.getRows(version.object);
   const disclosure = buildDisclosure(rows, version, grant, request, await vault.secret());
-  demand(disclosure.fingerprint === request.outputHash && disclosure.rows.length === request.outputRows,
+  demand(disclosure.fingerprint === request.disclosureHash && disclosure.rows.length === request.outputRows,
     'disclosure_changed', 'Disclosure output differs from approved preview');
+  const metricResults = [];
+  for (const binding of request.metrics ?? []) {
+    const result = await reevaluateRequestMetric(vault, index, grant, request, binding, at);
+    demand(result.resultHash === binding.resultHash, 'metric_changed',
+      'Metric result differs from approved evaluation', {metric: binding.id});
+    metricResults.push(result);
+  }
+  const metricObject = metricResults.length
+    ? await vault.putObject({formatVersion: 1, request: request.id, generatedAt: at, metrics: metricResults})
+    : null;
   requireBudget(index, grant.id, request.outputRows, request.id);
   const content = writeTable(disclosure.rows, request.columns, request.format);
   const artifact = await vault.putObject(content);
@@ -53,12 +64,23 @@ export async function materializeRelease(vault, index, input, actor, at) {
     rows: disclosure.rows.length,
     bytes: artifact.bytes,
     checksum: artifact.hash,
-    outputHash: disclosure.fingerprint,
+    outputHash: request.outputHash,
     dependencies: version.dependencies,
     expiresAt: request.expiresAt,
     createdAt: at,
     approvals: request.approvals.map(approval => ({actor: approval.actor, at: approval.at})),
   };
+  if (metricObject) {
+    manifest.metrics = request.metrics.map(binding => ({
+      id: binding.id,
+      revision: binding.revision,
+      digest: binding.digest,
+      closure: binding.closure,
+      sources: binding.sources,
+      resultHash: binding.resultHash,
+    }));
+    manifest.metricObject = metricObject.hash;
+  }
   const manifestObject = await vault.putObject(manifest);
   const release = {
     id,
@@ -73,6 +95,9 @@ export async function materializeRelease(vault, index, input, actor, at) {
     expiresAt: request.expiresAt,
     createdAt: at,
   };
+  if (metricObject) {
+    release.metricObject = metricObject.hash;
+  }
   index.releases[id] = release;
   request.status = 'released';
   request.release = id;
@@ -94,7 +119,17 @@ export async function readableRelease(vault, index, id, at) {
     'release_checksum', 'Artifact differs from manifest');
   demand(manifest.request === request.id && manifest.policyHash === request.policyHash && manifest.rows === release.rows,
     'release_binding', 'Release manifest binding is invalid');
-  return {release, manifest, content};
+  const result = {release, manifest, content};
+  if (release.metricObject) {
+    demand(manifest.metricObject === release.metricObject, 'release_binding', 'Release metric binding is invalid');
+    const metrics = decode(await vault.getObject(release.metricObject));
+    const declared = manifest.metrics ?? [];
+    demand(metrics.metrics.length === declared.length && declared.every((item, position) =>
+      metrics.metrics[position].resultHash === item.resultHash && metrics.metrics[position].metric.digest === item.digest),
+      'release_binding', 'Release metric content differs from manifest');
+    result.metrics = metrics.metrics;
+  }
+  return result;
 }
 export function withdrawRelease(index, input, actor, at) {
   fields(input, ['id', 'reason'], ['id', 'reason']);

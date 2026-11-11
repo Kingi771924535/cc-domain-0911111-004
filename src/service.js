@@ -12,6 +12,7 @@ import * as inspection from './inspection.js';
 import * as integrity from './integrity.js';
 import * as maintenance from './maintenance.js';
 import * as changes from './changes.js';
+import * as metrics from './metrics.js';
 
 export class Harbor {
   constructor(root, {clock = () => new Date(), lockTimeout = 5000} = {}) {
@@ -168,6 +169,21 @@ export class Harbor {
   }
   async changes(input, actor) {
     return this.write(actor, 'version.changes', index => changes.applyChanges(this.vault, index, input, actor));
+  }
+  async metricDefine(input, actor) {
+    return this.write(actor, 'metric.define', (index, at) => metrics.defineMetric(index, input, actor, at));
+  }
+  async metricCatalog() {
+    return this.read(index => metrics.catalogMetrics(index));
+  }
+  async metricGet(id) {
+    return this.read(index => metrics.metricDetail(index, id));
+  }
+  async metricEvaluate(input, actor) {
+    return this.read((index, at) => metrics.runEvaluation(this.vault, index, input, actor, at));
+  }
+  async metricCompare(input, actor) {
+    return this.read(index => metrics.compareMetrics(this.vault, index, input, actor));
   }
   async orphans() {
     return this.read(index => maintenance.orphanReport(this.vault, index));

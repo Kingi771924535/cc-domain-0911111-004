@@ -92,6 +92,7 @@ export function approvalWorklist(index, actor, at) {
       !request.approvals.some(approval => approval.actor === actor);
   }).map(request => ({id: request.id, reference: request.reference, recipient: request.recipient, purpose: request.purpose,
     rows: request.outputRows, columns: request.columns, suppressed: request.disclosure.suppressedRows,
+    metrics: (request.metrics ?? []).length,
     approvals: request.approvals.length, required: index.grants[request.grant].approvalCount,
     expiresAt: request.expiresAt, outputHash: request.outputHash}))
     .sort((a, b) => a.expiresAt.localeCompare(b.expiresAt) || a.id.localeCompare(b.id));

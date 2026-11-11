@@ -31,7 +31,8 @@ export async function runCommand(argv) {
         'withdraw', 'retire', 'retirement-impact', 'revoke', 'suspend', 'rows', 'compare',
         'rejected', 'risk', 'lineage', 'catalog', 'status', 'verify', 'budget', 'request-status',
         'audit', 'changes', 'preview-changes', 'orphans', 'collect', 'backup', 'backup-verify',
-        'restore', 'recover-lock', 'serve',
+        'restore', 'recover-lock', 'metric-define', 'metric-catalog', 'metric-get', 'metric-evaluate',
+        'metric-compare', 'serve',
       ],
       runtime: 'Node.js 22, local files only; no installation during startup.',
       privacy: 'Use synthetic data for demonstration; runtime tokenization key stays in the vault.',
@@ -125,6 +126,16 @@ export async function runCommand(argv) {
       return harbor.audit(input);
     case 'changes':
       return harbor.changes(input, actor);
+    case 'metric-define':
+      return harbor.metricDefine(input, actor);
+    case 'metric-catalog':
+      return harbor.metricCatalog();
+    case 'metric-get':
+      return harbor.metricGet(options.id);
+    case 'metric-evaluate':
+      return harbor.metricEvaluate(input, actor);
+    case 'metric-compare':
+      return harbor.metricCompare(input, actor);
     case 'preview-changes':
       return harbor.previewChanges(input, actor);
     case 'orphans':

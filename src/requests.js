@@ -2,9 +2,10 @@ import {fields, key, list, distinct, label, select, instant, demand, found, chec
 import {assertGrant, requireBudget} from './policy.js';
 import {requireSteward} from './registry.js';
 import {buildDisclosure} from './disclosure.js';
+import {bindRequestMetric} from './metrics.js';
 
 export async function proposeRequest(vault, index, input, actor, at) {
-  fields(input, ['id', 'grant', 'reference', 'recipient', 'purpose', 'columns', 'filters', 'format', 'expiresAt'],
+  fields(input, ['id', 'grant', 'reference', 'recipient', 'purpose', 'columns', 'filters', 'format', 'expiresAt', 'metrics'],
     ['id', 'grant', 'reference', 'recipient', 'purpose', 'columns', 'expiresAt']);
   const id = key(input.id);
   const fingerprint = checksum(input);
@@ -41,13 +42,25 @@ export async function proposeRequest(vault, index, input, actor, at) {
   const disclosure = buildDisclosure(rows, version, grant, request, secret);
   demand(disclosure.rows.length > 0, 'empty_release', 'No rows survive disclosure rules');
   requireBudget(index, grant.id, disclosure.rows.length);
+  const metricInputs = list(input.metrics ?? [], 'metrics', 20);
+  const boundMetrics = [];
+  const seenMetrics = new Set();
+  for (const item of metricInputs) {
+    const binding = await bindRequestMetric(vault, index, grant, request, item, disclosure.filters, at);
+    demand(!seenMetrics.has(binding.id), 'metric_duplicate', 'Metric requested more than once', {metric: binding.id});
+    seenMetrics.add(binding.id);
+    boundMetrics.push(binding);
+  }
   Object.assign(request, {
     outputRows: disclosure.rows.length,
-    outputHash: disclosure.fingerprint,
+    disclosureHash: disclosure.fingerprint,
+    outputHash: checksum({disclosure: disclosure.fingerprint,
+      metrics: boundMetrics.map(binding => [binding.id, binding.revision, binding.resultHash])}),
     disclosure: disclosure.report,
     filters: disclosure.filters,
     versionObject: version.object,
     schemaHash: version.schemaHash,
+    metrics: boundMetrics,
   });
   index.requests[id] = request;
   return {result: {request, replay: false}, audit: {request: id, reservedRows: request.outputRows, grant: grant.id}};
@@ -110,6 +123,11 @@ export function requestSummary(index, id) {
     expiresAt: request.expiresAt,
     outputHash: request.outputHash,
     policyHash: request.policyHash,
+    metrics: (request.metrics ?? []).map(binding => {
+      const latest = index.metrics[binding.id]?.latest ?? binding.revision;
+      return {id: binding.id, revision: binding.revision, digest: binding.digest,
+        resultHash: binding.resultHash, latestRevision: latest, stale: latest !== binding.revision};
+    }),
     release: request.release ?? null,
   };
 }

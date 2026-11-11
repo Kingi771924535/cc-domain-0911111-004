@@ -39,6 +39,33 @@ try {
   assert.equal(fetched.content.includes('synthetic-a'), false);
   assert.equal((await harbor.budget('research')).spentRows, 2);
   assert.equal((await harbor.proof('package', 'carol')).artifactVerified, true);
+  await harbor.metricDefine({id: 'attendance', owner: 'local', name: '参与人次', unit: 'person', kind: 'measure',
+    source: {dataset: 'training'}, measure: {operation: 'count'}, groupBy: ['district']}, 'alice');
+  await harbor.metricDefine({id: 'engaged', owner: 'local', name: '达标人次', unit: 'person', kind: 'measure',
+    source: {dataset: 'training', filters: [{column: 'hours', operator: 'gte', value: 10}]},
+    measure: {operation: 'count'}, groupBy: ['district']}, 'alice');
+  await harbor.metricDefine({id: 'engagement', owner: 'local', name: '有效覆盖率', unit: 'ratio', kind: 'ratio',
+    numerator: {id: 'engaged', revision: 1}, denominator: {id: 'attendance', revision: 1}}, 'alice');
+  const evaluated = await harbor.metricEvaluate({id: 'engagement'}, 'alice');
+  assert.equal(evaluated.overall.value, 2 / 3);
+  assert.equal(evaluated.overall.merge, 'components');
+  await harbor.request({id: 'metric-delivery', grant: 'research', reference: 'training:1', recipient: 'partner',
+    purpose: 'research', columns: ['person', 'district', 'hours'], expiresAt: '2026-11-20T00:00:00Z',
+    metrics: [{id: 'engagement', revision: 1}]}, 'carol');
+  await harbor.decide({id: 'metric-delivery', decision: 'approve', reason: 'definition reviewed'}, 'alice');
+  await harbor.decide({id: 'metric-delivery', decision: 'approve', reason: 'binding reviewed'}, 'bob');
+  await harbor.release({id: 'metric-package', request: 'metric-delivery'}, 'alice');
+  const delivered = await harbor.fetchRelease('metric-package', 'carol');
+  const coverage = delivered.metrics.find(item => item.metric.id === 'engagement');
+  assert.equal(coverage.overall.value, 1);
+  assert.equal(coverage.suppressedGroups, 1);
+  await harbor.metricDefine({id: 'engaged', owner: 'local', name: '达标人次', unit: 'person', kind: 'measure',
+    source: {dataset: 'training', filters: [{column: 'hours', operator: 'gte', value: 15}]},
+    measure: {operation: 'count'}, groupBy: ['district']}, 'alice');
+  const compared = await harbor.metricCompare({id: 'engaged', before: 1, after: 2}, 'alice');
+  assert.equal(compared.records.onlyBefore, 1);
+  const again = await harbor.fetchRelease('metric-package', 'carol');
+  assert.equal(again.metrics.find(item => item.metric.id === 'engagement').resultHash, coverage.resultHash);
   await harbor.revoke({id: 'research', reason: 'synthetic agreement ended'}, 'alice');
   await assert.rejects(harbor.fetchRelease('package', 'carol'), error => error.kind === 'release_revoked');
   assert.equal((await harbor.verify()).valid, true);

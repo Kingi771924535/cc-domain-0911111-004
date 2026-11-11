@@ -139,5 +139,6 @@ export function catalogSummary(index) {
       schemaRevision: item.schemaRevision, versions: item.nextVersion - 1})),
     versions: Object.values(index.versions).map(item => ({reference: item.reference, status: item.status, rows: item.rows,
       rejected: item.report.rejected, dependencies: item.dependencies})),
+    metrics: Object.values(index.metrics ?? {}).map(item => ({id: item.id, owner: item.owner, latest: item.latest})),
   };
 }

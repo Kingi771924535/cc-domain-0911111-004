@@ -17,6 +17,14 @@ export function referencedObjects(index) {
   for (const release of Object.values(index.releases)) {
     add(release.artifact, `${release.id}:artifact`);
     add(release.manifest, `${release.id}:manifest`);
+    if (release.metricObject) {
+      add(release.metricObject, `${release.id}:metrics`);
+    }
+  }
+  for (const request of Object.values(index.requests)) {
+    for (const binding of request.metrics ?? []) {
+      add(binding.object, `${request.id}:metric:${binding.id}`);
+    }
   }
   return references;
 }
@@ -82,6 +90,28 @@ export function checkIndex(index) {
     }
     if (new Set(request.approvals.map(item => item.actor)).size !== request.approvals.length) {
       failures.push({code: 'approval_duplicate', request: request.id});
+    }
+    for (const binding of request.metrics ?? []) {
+      const record = index.metrics[binding.id]?.revisions?.[binding.revision];
+      if (!record || record.digest !== binding.digest) {
+        failures.push({code: 'metric_binding', request: request.id, metric: binding.id});
+      }
+      for (const item of binding.closure ?? []) {
+        const dependency = index.metrics[item.id]?.revisions?.[item.revision];
+        if (!dependency || dependency.digest !== item.digest) {
+          failures.push({code: 'metric_closure', request: request.id, metric: item.id});
+        }
+      }
+    }
+  }
+  for (const entry of Object.values(index.metrics ?? {})) {
+    if (!entry.revisions[entry.latest]) {
+      failures.push({code: 'metric_latest', metric: entry.id});
+    }
+    for (const record of Object.values(entry.revisions)) {
+      if (checksum(record.body) !== record.digest) {
+        failures.push({code: 'metric_digest', metric: entry.id, revision: record.revision});
+      }
     }
   }
   return {valid: failures.length === 0, generation: index.generation, failures};
